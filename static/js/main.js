@@ -10,10 +10,7 @@ const SITE = {
   },
   classCounts: [120, 480, 2400, 2100], // Very Low, Low, High, Very High
   team: [
-    { name: "Student Name 1", role: "Model Development", id: "ID-0000001", photo: "" },
-    { name: "Student Name 2", role: "Backend Engineer", id: "ID-0000002", photo: "" },
-    { name: "Student Name 3", role: "Frontend Developer", id: "ID-0000003", photo: "" },
-    { name: "Student Name 4", role: "Data Preprocessing", id: "ID-0000004", photo: "" },
+    { name: "Muhammad Rehan", role: "Project Developer & AI Engineer", id: "2530076", photo: "" },
   ],
   contact: {
     university: "Air University, Kharian, Pakistan",
