@@ -1,0 +1,126 @@
+"""EngageAI - your original web page, served by Streamlit."""
+import base64
+import io
+import tempfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+import streamlit as st
+import streamlit.components.v1 as components
+from PIL import Image, ImageOps
+
+BASE = Path(__file__).parent
+MODEL_PATH = BASE / "model" / "student_engagement_model.keras"
+
+# Must match your training labels (check train_generator.class_indices).
+CLASS_NAMES = [
+    "Very Low Engagement",
+    "Low Engagement",
+    "High Engagement",
+    "Very High Engagement",
+]
+
+# Connects the page to Python: main.js still calls fetch("/predict").
+BRIDGE = """<script>
+const pending = {};
+const send = (type, data) => parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
+const realFetch = window.fetch.bind(window);
+window.fetch = (url, opt) => url !== "/predict" ? realFetch(url, opt) : new Promise((resolve) => {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const id = Date.now() + "-" + Math.random();
+    pending[id] = resolve;
+    send("streamlit:setComponentValue", {value: {id, data: reader.result.split(",")[1]}, dataType: "json"});
+  };
+  reader.readAsDataURL(opt.body.get("image"));
+});
+addEventListener("message", (e) => {
+  if (e.data.type !== "streamlit:render") return;
+  const r = e.data.args.result;
+  if (r && pending[r.id]) {
+    pending[r.id]({ok: !r.body.error, json: async () => r.body});
+    delete pending[r.id];
+  }
+});
+send("streamlit:componentReady", {apiVersion: 1});
+send("streamlit:setFrameHeight", {height: 800});
+</script>"""
+
+st.set_page_config(page_title="EngageAI", page_icon="🧠", layout="wide")
+
+# Let the page fill the browser window, with no Streamlit header or padding.
+st.markdown("""<style>
+header[data-testid="stHeader"], footer {display:none}
+.block-container, [data-testid="stMainBlockContainer"] {padding:0 !important; max-width:100% !important}
+[data-testid="stVerticalBlock"] {gap:0}
+[data-testid="stElementContainer"]:has(style) {display:none}
+iframe {display:block; width:100% !important; height:100vh !important; height:100dvh !important; border:0}
+</style>""", unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner=False)
+def build_page():
+    """Combine templates/ and static/ into one page for Streamlit."""
+    def read(path):
+        return (BASE / path).read_text(encoding="utf-8")
+
+    html = read("templates/index.html")
+    html = html.replace(
+        """<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">""",
+        f"<style>{read('static/css/style.css')}</style>")
+    html = html.replace(
+        """<script src="{{ url_for('static', filename='js/main.js') }}"></script>""",
+        f"{BRIDGE}<script>{read('static/js/main.js')}</script>")
+    folder = Path(tempfile.mkdtemp())
+    (folder / "index.html").write_text(html, encoding="utf-8")
+    return components.declare_component("engageai_page", path=str(folder))
+
+
+@st.cache_resource(show_spinner=False)
+def load_resources():
+    from mtcnn import MTCNN
+    from tensorflow.keras.models import load_model
+
+    return load_model(MODEL_PATH, compile=False), MTCNN()
+
+
+def predict(data):
+    """Take a base64 image and return the same JSON as the Flask /predict."""
+    try:
+        image = Image.open(io.BytesIO(base64.b64decode(data)))
+        image = ImageOps.exif_transpose(image).convert("RGB")
+        image.thumbnail((1600, 1600))
+        model, detector = load_resources()
+        rgb = face = np.array(image)
+        found = False
+        try:
+            faces = detector.detect_faces(rgb)
+        except Exception:
+            faces = []
+        if faces:
+            x, y, w, h = max(faces, key=lambda f: f["box"][2] * f["box"][3])["box"]
+            x, y = max(x, 0), max(y, 0)
+            crop = rgb[y:y + h, x:x + w]
+            if crop.size:
+                face, found = crop, True
+        batch = cv2.resize(face, (224, 224)).astype("float32")[None] / 255.0
+        probs = model.predict(batch, verbose=0)[0]
+    except Exception as exc:
+        print(f"Prediction failed: {exc}")
+        return {"error": "Prediction failed. Try another image."}
+    best = int(np.argmax(probs))
+    return {
+        "prediction": CLASS_NAMES[best],
+        "confidence": round(float(probs[best]) * 100, 1),
+        "face_detected": found,
+        "probabilities": {n: round(float(p) * 100, 1) for n, p in zip(CLASS_NAMES, probs)},
+    }
+
+
+page = build_page()
+request = page(result=st.session_state.get("result"), key="page", default=None)
+
+if request and request["id"] != st.session_state.get("result", {}).get("id"):
+    st.session_state.result = {"id": request["id"], "body": predict(request["data"])}
+    st.rerun()
