@@ -16,9 +16,9 @@ const SITE = {
     { name: "Student Name 4", role: "Data Preprocessing", id: "ID-0000004", photo: "" },
   ],
   contact: {
-    university: "Your University Name, City, Country",
-    email: "team@example.edu",
-    github: "https://github.com/your-username/engageai",
+    university: "Air University, Kharian, Pakistan",
+    email: "muhammadrehan13.july@gmail.com",
+    github: "https://github.com/muhammad-rehan-07/Student-Engagement-Detection-System-Using-Deep-Learning-and-Computer-Vision",
     linkedin: "https://www.linkedin.com/in/your-profile",
   },
 };
