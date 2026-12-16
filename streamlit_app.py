@@ -21,6 +21,12 @@ CLASS_NAMES = [
     "Very High Engagement",
 ]
 
+# Streamlit turns off scrolling on its frame, so the page body scrolls instead.
+SCROLL_FIX = """<style>
+html{height:100%;overflow:hidden}
+body{height:100%;min-height:0;overflow-y:auto;scroll-behavior:smooth;scroll-padding-top:84px}
+</style>"""
+
 # Connects the page to Python: main.js still calls fetch("/predict").
 BRIDGE = """<script>
 const pending = {};
@@ -72,6 +78,7 @@ def build_page():
     html = html.replace(
         """<script src="{{ url_for('static', filename='js/main.js') }}"></script>""",
         f"{BRIDGE}<script>{read('static/js/main.js')}</script>")
+    html = html.replace("</head>", f"{SCROLL_FIX}</head>")
     folder = Path(tempfile.mkdtemp())
     (folder / "index.html").write_text(html, encoding="utf-8")
     return components.declare_component("engageai_page", path=str(folder))
