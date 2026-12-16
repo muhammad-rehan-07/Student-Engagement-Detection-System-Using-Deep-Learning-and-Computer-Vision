@@ -17,7 +17,7 @@ MODEL_DIR = BASE / "model"
 MODEL_PATH = MODEL_DIR / "student_engagement_model.keras"
 MODEL_FILE_ID = "1OjV0oEzdPiqf4VP1CvXr5450-127j8c3"
 
-# Must match your training labels (check train_generator.class_indices).
+# Must match the class order used to train the model.
 CLASS_NAMES = [
     "Very Low Engagement",
     "Low Engagement",
@@ -25,7 +25,6 @@ CLASS_NAMES = [
     "Very High Engagement",
 ]
 
-# Streamlit turns off scrolling on its frame, so the page body scrolls instead.
 SCROLL_FIX = """<style>
 html{height:100%;overflow:hidden}
 body{height:100%;min-height:0;overflow-y:auto;scroll-behavior:smooth;scroll-padding-top:84px}
@@ -59,7 +58,6 @@ send("streamlit:setFrameHeight", {height: 800});
 
 st.set_page_config(page_title="EngageAI", page_icon="🧠", layout="wide")
 
-# Let the page fill the browser window, with no Streamlit header or padding.
 st.markdown(
     """<style>
 header[data-testid="stHeader"], footer {display:none}
@@ -122,64 +120,102 @@ def load_resources():
 
 
 def predict(data):
-    """Take a base64 image and return the same JSON as the Flask /predict."""
+    """Decode an image, require a detected face, and predict engagement."""
     try:
         image = Image.open(io.BytesIO(base64.b64decode(data)))
         image = ImageOps.exif_transpose(image).convert("RGB")
         image.thumbnail((1600, 1600))
+        rgb = np.array(image)
 
         model, detector = load_resources()
-        rgb = face = np.array(image)
-        found = False
 
         try:
             faces = detector.detect_faces(rgb)
-        except Exception:
+        except Exception as exc:
+            print(f"Face detection failed: {exc}")
             faces = []
 
-        if faces:
-            x, y, w, h = max(
-                faces,
-                key=lambda face_info: (
-                    face_info["box"][2] * face_info["box"][3]
-                ),
-            )["box"]
+        if not faces:
+            return {
+                "error": (
+                    "No face detected. Please upload an image where "
+                    "the student's face is visible."
+                )
+            }
 
-            x, y = max(x, 0), max(y, 0)
-            crop = rgb[y:y + h, x:x + w]
+        best_face = max(
+            faces,
+            key=lambda face_info: (
+                max(0, face_info["box"][2]) * max(0, face_info["box"][3])
+            ),
+        )
 
-            if crop.size:
-                face, found = crop, True
+        x, y, width, height = best_face["box"]
+        image_height, image_width = rgb.shape[:2]
+
+        x1 = max(0, x)
+        y1 = max(0, y)
+        x2 = min(image_width, x + width)
+        y2 = min(image_height, y + height)
+
+        if x2 <= x1 or y2 <= y1:
+            return {
+                "error": (
+                    "Could not crop the detected face. "
+                    "Please try another image."
+                )
+            }
+
+        face = rgb[y1:y2, x1:x2]
+
+        if face.size == 0:
+            return {
+                "error": (
+                    "Could not crop the detected face. "
+                    "Please try another image."
+                )
+            }
 
         batch = cv2.resize(face, (224, 224)).astype("float32")[None] / 255.0
-        probs = model.predict(batch, verbose=0)[0]
+        probabilities = model.predict(batch, verbose=0)[0]
+
+        if len(probabilities) != len(CLASS_NAMES):
+            raise ValueError(
+                f"Expected {len(CLASS_NAMES)} model outputs, "
+                f"received {len(probabilities)}."
+            )
 
     except Exception as exc:
         print(f"Prediction failed: {exc}")
-        return {"error": "Prediction failed. Try another image."}
+        return {"error": "Prediction failed. Check the app logs and try again."}
 
-    best = int(np.argmax(probs))
+    best_index = int(np.argmax(probabilities))
+
     return {
-        "prediction": CLASS_NAMES[best],
-        "confidence": round(float(probs[best]) * 100, 1),
-        "face_detected": found,
+        "prediction": CLASS_NAMES[best_index],
+        "confidence": round(float(probabilities[best_index]) * 100, 1),
+        "face_detected": True,
         "probabilities": {
             name: round(float(probability) * 100, 1)
-            for name, probability in zip(CLASS_NAMES, probs)
+            for name, probability in zip(CLASS_NAMES, probabilities)
         },
     }
 
 
 page = build_page()
-request = page(
+component_request = page(
     result=st.session_state.get("result"),
     key="page",
     default=None,
 )
 
-if request and request["id"] != st.session_state.get("result", {}).get("id"):
+if (
+    component_request
+    and component_request["id"]
+    != st.session_state.get("result", {}).get("id")
+):
     st.session_state.result = {
-        "id": request["id"],
-        "body": predict(request["data"]),
+        "id": component_request["id"],
+        "body": predict(component_request["data"]),
     }
     st.rerun()
