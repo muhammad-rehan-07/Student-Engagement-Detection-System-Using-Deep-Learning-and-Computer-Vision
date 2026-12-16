@@ -5,3 +5,4 @@ mtcnn>=1.0.0
 opencv-python>=4.9
 numpy>=1.26
 pillow>=10.0
+gunicorn
