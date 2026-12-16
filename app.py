@@ -40,9 +40,25 @@ def get_model():
     if _model is None:
         from tensorflow.keras.models import load_model
 
-        log.info("Loading model from %s", MODEL_PATH)
-        _model = load_model(MODEL_PATH)
-    return _model
+        if _model is None:
+    from tensorflow.keras.models import load_model
+    import gdown
+
+    if not os.path.exists(MODEL_PATH):
+        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+
+        log.info("Downloading model from Google Drive...")
+
+        gdown.download(
+            "https://drive.google.com/uc?id=1OjV0oEzdPiqf4VP1CvXr5450-127j8c3",
+            MODEL_PATH,
+            quiet=False
+        )
+
+    log.info("Loading model from %s", MODEL_PATH)
+    _model = load_model(MODEL_PATH)
+
+return _model
 
 
 def get_detector():
